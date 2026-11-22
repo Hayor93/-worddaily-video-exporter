@@ -78,6 +78,7 @@ internal class MovingWatermark(private val logo: Bitmap, private val username: S
             ceil(logicalHeight * RASTER_SCALE).toInt().coerceAtLeast(1),
             Bitmap.Config.ARGB_8888
         )
+        bitmap.density = Bitmap.DENSITY_NONE
         val canvas = Canvas(bitmap)
         canvas.scale(RASTER_SCALE, RASTER_SCALE)
 
@@ -118,28 +119,14 @@ internal class MovingWatermark(private val logo: Bitmap, private val username: S
         card = bitmap
     }
 
-    /** Ignore fully transparent margins common in FlutterFlow logo assets. */
+    /** Ignore transparent or verified white exterior margins without resampling. */
     private fun visibleLogoBounds(bitmap: Bitmap): Rect {
         val width = bitmap.width
         val height = bitmap.height
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        var left = width
-        var top = height
-        var right = 0
-        var bottom = 0
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                if ((pixels[y * width + x] ushr 24) > 8) {
-                    left = min(left, x)
-                    top = min(top, y)
-                    right = max(right, x + 1)
-                    bottom = max(bottom, y + 1)
-                }
-            }
-        }
-        return if (right > left && bottom > top) Rect(left, top, right, bottom)
-        else Rect(0, 0, width, height)
+        val bounds = LogoContentBounds.find(pixels, width, height)
+        return Rect(bounds.left, bounds.top, bounds.right, bounds.bottom)
     }
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap = checkNotNull(card)

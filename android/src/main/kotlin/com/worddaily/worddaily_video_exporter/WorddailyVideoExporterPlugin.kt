@@ -12,6 +12,8 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.VideoEncoderSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -41,14 +43,15 @@ class WorddailyVideoExporterPlugin : FlutterPlugin, MethodChannel.MethodCallHand
         var transformer: Transformer? = null
         var progress: Runnable? = null
     }
-    private data class VideoMetadata(val dimensions: DisplayDimensions, val hasAudio: Boolean)
+    private data class VideoMetadata(val dimensions: DisplayDimensions, val hasAudio: Boolean, val bitrate: Int?, val frameRate: Double?)
     private data class Prepared(
         val input: File,
         val outro: File,
         val output: File,
         val staging: File,
         val logo: Bitmap,
-        val dimensions: DisplayDimensions
+        val dimensions: DisplayDimensions,
+        val bitrate: Int
     )
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -145,7 +148,9 @@ class WorddailyVideoExporterPlugin : FlutterPlugin, MethodChannel.MethodCallHand
                 ?.toIntOrNull() ?: 0
             val dimensions = VideoDimensions.displayed(width, height, rotation)
             val hasAudio = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
-            return VideoMetadata(dimensions, hasAudio)
+            return VideoMetadata(dimensions, hasAudio,
+                metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull(),
+                metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toDoubleOrNull())
         } finally {
             metadata.release()
         }
@@ -183,10 +188,10 @@ class WorddailyVideoExporterPlugin : FlutterPlugin, MethodChannel.MethodCallHand
         require(bounds.outWidth > 0 && bounds.outHeight > 0) {
             "Logo must be a supported raster image (not SVG)."
         }
-        val options = BitmapFactory.Options().apply { inSampleSize = 1 }
-        while (bounds.outWidth / options.inSampleSize > 512 ||
-            bounds.outHeight / options.inSampleSize > 512) {
-            options.inSampleSize *= 2
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = ExportQuality.logoSampleSize(bounds.outWidth, bounds.outHeight)
+            inScaled = false
+            inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val bitmap = requireNotNull(BitmapFactory.decodeFile(logo.path, options)) {
             "Could not decode logo."
@@ -198,7 +203,9 @@ class WorddailyVideoExporterPlugin : FlutterPlugin, MethodChannel.MethodCallHand
             reserved = true
             staging = File.createTempFile(".worddaily-export-", ".mp4", parent)
             check(staging.delete()) { "Could not prepare output." }
-            return Prepared(input, outro, output, staging, bitmap, sourceMetadata.dimensions)
+            return Prepared(input, outro, output, staging, bitmap, sourceMetadata.dimensions,
+                ExportQuality.bitrate(sourceMetadata.dimensions.width, sourceMetadata.dimensions.height,
+                    sourceMetadata.frameRate, sourceMetadata.bitrate))
         } catch (error: Exception) {
             bitmap.recycle()
             staging?.delete()
@@ -229,7 +236,12 @@ class WorddailyVideoExporterPlugin : FlutterPlugin, MethodChannel.MethodCallHand
                 .experimentalSetForceAudioTrack(true)
                 .build()
             val composition = Composition.Builder(sequence).build()
+            val encoderFactory = DefaultEncoderFactory.Builder(context)
+                .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(files.bitrate).build())
+                .setEnableFallback(true)
+                .build()
             val transformer = Transformer.Builder(context)
+                .setEncoderFactory(encoderFactory)
                 .setLooper(Looper.getMainLooper())
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
