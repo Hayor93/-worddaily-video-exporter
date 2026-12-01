@@ -46,29 +46,26 @@ internal class MovingWatermark(private val logo: Bitmap, private val username: S
                 textSize = size * unit
             }
 
-        val brandPaint = textPaint(28f, Color.WHITE, Typeface.BOLD)
-        val creatorPaint = textPaint(24f, Color.WHITE, Typeface.NORMAL)
-        val sitePaint = textPaint(20f, Color.rgb(255, 211, 128), Typeface.NORMAL)
+        val creatorPaint = textPaint(24f, Color.WHITE, Typeface.BOLD)
+        val sitePaint = textPaint(20f, Color.rgb(190, 200, 210), Typeface.NORMAL)
 
         // Cap long usernames without reserving a large empty rectangle for short ones.
-        val maxCardWidth = shortSide * 0.53f
+        val maxCardWidth = shortSide * 0.80f
         val textBudget = (maxCardWidth - 2f * horizontalPadding - logoBox - logoGap)
             .coerceAtLeast(1f)
         fun fit(value: String, paint: TextPaint): String =
             TextUtils.ellipsize(value, paint, textBudget, TextUtils.TruncateAt.END).toString()
 
-        val brand = fit("WordDaily", brandPaint)
-        val creator = fit("@" + username.trim().removePrefix("@").take(64), creatorPaint)
+        val creator = fit("@" + username.trim().removePrefix("@").replace(Regex("\\s+"), " ").trim(), creatorPaint)
         val site = fit("worddailyapp.com", sitePaint)
 
         val measuredTextWidth = max(
-            brandPaint.measureText(brand),
-            max(creatorPaint.measureText(creator), sitePaint.measureText(site))
+            creatorPaint.measureText(creator), sitePaint.measureText(site)
         )
-        val paints = listOf(brandPaint, creatorPaint, sitePaint)
-        val labels = listOf(brand, creator, site)
+        val paints = listOf(creatorPaint, sitePaint)
+        val labels = listOf(creator, site)
         val lineHeights = paints.map { it.fontMetrics.descent - it.fontMetrics.ascent }
-        val textHeight = lineHeights.sum() + 2f * lineGap
+        val textHeight = lineHeights.sum() + lineGap
         val contentHeight = max(logoBox, textHeight)
         val logicalWidth = 2f * horizontalPadding + logoBox + logoGap + measuredTextWidth
         val logicalHeight = 2f * verticalPadding + contentHeight
@@ -86,7 +83,7 @@ internal class MovingWatermark(private val logo: Bitmap, private val username: S
         val background = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(137, 12, 20, 32)
         }
-        val cornerRadius = 8f * unit
+        val cornerRadius = logicalHeight / 2f
         canvas.drawRoundRect(
             RectF(0f, 0f, logicalWidth, logicalHeight),
             cornerRadius, cornerRadius, background
@@ -94,10 +91,13 @@ internal class MovingWatermark(private val logo: Bitmap, private val username: S
 
         // Trim transparent padding from the supplied logo when drawing, without
         // modifying the source bitmap or distorting its visible aspect ratio.
+        canvas.drawCircle(horizontalPadding + logoBox / 2f, logicalHeight / 2f,
+            logoBox / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
         val logoBounds = visibleLogoBounds(logo)
+        val artworkBox = logoBox * 0.70f
         val aspect = logoBounds.width().toFloat() / logoBounds.height().toFloat()
-        val logoWidth = if (aspect >= 1f) logoBox else logoBox * aspect
-        val logoHeight = if (aspect >= 1f) logoBox / aspect else logoBox
+        val logoWidth = if (aspect >= 1f) artworkBox else artworkBox * aspect
+        val logoHeight = if (aspect >= 1f) artworkBox / aspect else artworkBox
         val logoLeft = horizontalPadding + (logoBox - logoWidth) / 2f
         val logoTop = (logicalHeight - logoHeight) / 2f
         canvas.drawBitmap(
